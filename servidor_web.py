@@ -1,8 +1,8 @@
 import socket
 import network
 import config
+import time
 
-# ── Minimal HTML page ────────────────────────────────────
 _HTML = b"""\
 HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n
 <!DOCTYPE html><html><head>
@@ -23,6 +23,8 @@ HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n
 function cmd(a){
   fetch('/cmd?action='+a).then(r=>r.text()).then(t=>{
     document.getElementById('status').innerText=t;
+  }).catch(()=>{
+    setTimeout(()=>cmd(a), 300);
   });
 }
 </script>
@@ -47,42 +49,56 @@ function cmd(a){
 
 _404 = b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\nNot found"
 
-
 class WebServer:
     def __init__(self, state):
-        """
-        state: shared dict with keys 'mode' and 'command'
-        mode    : 'auto' | 'manual'
-        command : last web command string
-        """
         self._state = state
         self._sock  = None
 
     def start(self):
         wifi = network.WLAN(network.STA_IF)
+        wifi.active(False)
+        time.sleep(1)
         wifi.active(True)
         wifi.connect(config.WIFI_SSID, config.WIFI_PASSWORD)
+        print("Connecting to Wifi...")
         while not wifi.isconnected():
-            pass
-        print("IP: ", wifi.ifconfig()[0])
+            time.sleep(0.5)
+        ip = wifi.ifconfig()[0]
+        print("Conectado. IP: ", ip)
+
+        self._sock = socket.socket()
+        self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self._sock.bind(('0.0.0.0', 80))
+        self._sock.listen(5)
+        self._sock.setblocking(False)
+        print("Web server running on http://", ip)
 
     def poll(self):
-        """Call every loop iteration. Non-blocking."""
         if self._sock is None:
             return
         try:
             conn, _ = self._sock.accept()
         except OSError:
-            return                          # no pending connection
+            return
 
         try:
-            conn.settimeout(0.3)
-            req = conn.recv(256).decode("utf-8", "ignore")
+            # Timeout generoso para dar tiempo al browser
+            conn.settimeout(1.0)
+            req = b""
+            # Leer en chunks hasta tener la request completa
+            while True:
+                chunk = conn.recv(128)
+                if not chunk:
+                    break
+                req += chunk
+                if b"\r\n\r\n" in req:
+                    break
+            req = req.decode("utf-8", "ignore")
 
             if "GET /cmd" in req:
                 action = self._parse_action(req)
                 reply  = self._handle(action)
-                conn.send(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+                conn.send(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n\r\n")
                 conn.send(reply.encode())
             elif "GET / " in req or "GET /index" in req:
                 conn.send(_HTML)
@@ -93,7 +109,6 @@ class WebServer:
         finally:
             conn.close()
 
-    # ── internals ────────────────────────────────────────
     @staticmethod
     def _parse_action(req):
         try:
@@ -108,10 +123,8 @@ class WebServer:
             s["mode"] = "manual" if s["mode"] == "auto" else "auto"
             s["command"] = "stop"
             return "Mode: " + s["mode"].upper()
-
         if action in ("forward", "backward", "left", "right", "stop"):
             if s["mode"] == "manual":
                 s["command"] = action
             return ("CMD: " + action) if s["mode"] == "manual" else "Switch to MANUAL first"
-
         return "Unknown command"

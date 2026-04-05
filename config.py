@@ -1,6 +1,6 @@
 # ── WiFi ────────────────────────────────────────────────
-WIFI_SSID     = "WIFI"
-WIFI_PASSWORD = "PASS"
+WIFI_SSID     = "miwifi"
+WIFI_PASSWORD = "mipass"
 
 # ── Sensor pins (input-only safe GPIOs) ─────────────────
 LEFT_SENSOR   = 12
@@ -22,9 +22,9 @@ PWM_RIGHT = 26
 PWM_FREQ  = 1000        # Hz
 
 # ── Speed constants (0–1023) ─────────────────────────────
-SPEED_FULL  = 800
-SPEED_TURN  = 650
-SPEED_SEARCH= 550
+SPEED_FULL  = 600
+SPEED_TURN  = 420
+SPEED_SEARCH= 350
 
 # ── Loop timing ──────────────────────────────────────────
 LOOP_MS = 10            # target loop period in ms

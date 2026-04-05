@@ -6,7 +6,7 @@ class Sensors:
         # GPIO34/35 are input-only on ESP32; no pull needed from L298N side
         self._left   = Pin(config.LEFT_SENSOR,   Pin.IN)
         self._center = Pin(config.CENTER_SENSOR, Pin.IN)
-        self._right  = Pin(config.RIGHT_SENSOR,  Pin.IN, Pin.PULL_UP)
+        self._right  = Pin(config.RIGHT_SENSOR,  Pin.IN)
 
         self._active_low = config.LINE_ACTIVE_LOW
 
@@ -17,6 +17,15 @@ class Sensors:
 
     def read(self):
         """Return (left, center, right) as booleans. True = line detected."""
-        return self._read(self._left), \
-               self._read(self._center), \
-               self._read(self._right)
+        return ( 
+            self._read(self._left),
+               self._read(self._center),
+               self._read(self._right),
+        )
+    def read_raw(self):
+        """Valores crudos para diagnóstico."""
+        return (
+            self._left.value(),
+            self._center.value(),
+            self._right.value(),
+        )

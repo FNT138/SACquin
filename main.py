@@ -17,7 +17,7 @@ sensors = Sensors()
 server  = WebServer(state)
 server.start()
 
-print("LineBot ready. Mode:", state["mode"])
+print("LineBot Listo. Modo:", state["mode"])
 
 # ── Motor dispatcher ──────────────────────────────────────
 _dispatch = {
@@ -33,16 +33,25 @@ _dispatch = {
 _prev_cmd   = None
 _loop_us    = config.LOOP_MS * 1000
 
+print("Polaridad activa baja:", config.LINE_ACTIVE_LOW)
+print("Coloca sensores sobre BLANCO:")
+time.sleep(5)
+print("BLANCO - RAW:", sensors.read_raw(), "| Procesado:", sensors.read())
+
+print("Coloca sensores sobre NEGRO:")
+time.sleep(5)
+print("NEGRO  - RAW:", sensors.read_raw(), "| Procesado:", sensors.read())
+
 while True:
     t0 = time.ticks_us()
 
     # 1. Service web requests (non-blocking)
     server.poll()
-
+    L, C, R = False, False, False
     # 2. Decide command
     if state["mode"] == "auto":
-        raw  = sensors.read()
-        cmd  = decide(raw)
+        L, C, R  = sensors.read()       
+        cmd  = decide((L, C, R))
     else:
         cmd = state["command"]
 
@@ -51,6 +60,7 @@ while True:
         fn = _dispatch.get(cmd, motors.stop)
         fn()
         _prev_cmd = cmd
+        print("Modo:{} CMD:{} | L:{} C:{} R:{}".format(state["mode"], cmd, int(L), int(C), int(R)))
 
     # 4. Pace the loop to LOOP_MS
     elapsed = time.ticks_diff(time.ticks_us(), t0)
