@@ -1,25 +1,40 @@
 import time
 import config
-from motores       import Motors
-from sensores      import Sensors
+from motores            import Motors
+from sensores           import Sensors
 from seguimiento_lineas import decide
-from servidor_web   import WebServer
-time.sleep(5)
-# ── Shared state ─────────────────────────────────────────
+from servidor_web       import WebServer
+from grabador           import Grabador
+from reproductor        import Reproductor
+
+time.sleep(3)
+
 state = {
-    "mode":    "auto",    # 'auto' | 'manual'
-    "command": "stop",    # last manual command
+    "mode":         "auto",
+    "command":      "stop",
+    "rec_origin":   "pos0",
+    "rec_dest":     "",
+    "rec_action":   None,
+    "rec_save":     False,
+    "rec_finish":   False,
+    "play_origin":  "pos0",
+    "play_dest":    "",
+    "play_start":   False,
+    "position":     "pos0",
+    "msg":          "",
+    "routes":       [],
 }
 
-# ── Hardware init ─────────────────────────────────────────
-motors  = Motors()
-sensors = Sensors()
-server  = WebServer(state)
+motors      = Motors()
+sensors     = Sensors()
+grabador    = Grabador()
+reproductor = Reproductor(motors)
+server      = WebServer(state)
 server.start()
 
-print("LineBot Listo. Modo:", state["mode"])
+state["routes"] = Grabador.list_routes()
+print("LineBot listo. Rutas:", state["routes"])
 
-# ── Motor dispatcher ──────────────────────────────────────
 _dispatch = {
     "forward":  motors.forward,
     "backward": motors.backward,
@@ -29,51 +44,104 @@ _dispatch = {
     "search":   motors.search,
 }
 
-# ── Main loop ─────────────────────────────────────────────
-_prev_cmd   = None
-_loop_us    = config.LOOP_MS * 1000
-
-print("Polaridad activa baja:", config.LINE_ACTIVE_LOW)
-print("Coloca sensores sobre BLANCO:")
-time.sleep(5)
-print("BLANCO - RAW:", sensors.read_raw(), "| Procesado:", sensors.read())
-
-print("Coloca sensores sobre NEGRO:")
-time.sleep(5)
-print("NEGRO  - RAW:", sensors.read_raw(), "| Procesado:", sensors.read())
+_prev_cmd = None
+_loop_us  = config.LOOP_MS * 1000
 
 while True:
     t0 = time.ticks_us()
 
-    # 1. Service web requests (non-blocking)
     server.poll()
+
     L, C, R = False, False, False
-    # 2. Decide command
+    cmd = "stop"
+
+    # ════════════════════════════════════════════════════
+    # MODO AUTO
+    # ════════════════════════════════════════════════════
     if state["mode"] == "auto":
-        L, C, R  = sensors.read()       
-        cmd  = decide((L, C, R))
-    else:
+        L, C, R = sensors.read()
+        cmd = decide((L, C, R))
+
+    # ════════════════════════════════════════════════════
+    # MODO MANUAL
+    # ════════════════════════════════════════════════════
+    elif state["mode"] == "manual":
         cmd = state["command"]
 
-    # 3. Execute only on change (avoids redundant PWM writes)
+    # ════════════════════════════════════════════════════
+    # MODO RECORD
+    # ════════════════════════════════════════════════════
+    elif state["mode"] == "record":
+
+        if not grabador.recording:
+            grabador.start(state["rec_origin"])
+            state["msg"] = "Grabando desde " + state["rec_origin"]
+
+        if grabador.waiting:
+            cmd = "stop"
+            if state["rec_action"] is not None:
+                cmd = grabador.resolve_intersection(state["rec_action"])
+                state["rec_action"] = None
+                state["msg"] = "Ejecutando: " + cmd
+        else:
+            L, C, R = sensors.read()
+            cmd = decide((L, C, R))
+            grabador.record_cmd(cmd)
+            if grabador.poll_intersection(L, C, R):
+                cmd = "stop"
+                state["msg"] = "Intersección — elige dirección"
+
+        if state["rec_save"] and state["rec_dest"]:
+            ok = grabador.save_checkpoint(state["rec_dest"])
+            state["rec_save"] = False
+            state["routes"]   = Grabador.list_routes()
+            state["msg"]      = ("Guardado: " + state["rec_origin"] +
+                                 "→" + state["rec_dest"]) if ok else "Error"
+
+        if state["rec_finish"] and state["rec_dest"]:
+            ok = grabador.finish(state["rec_dest"])
+            state["rec_finish"] = False
+            state["routes"]     = Grabador.list_routes()
+            state["mode"]       = "auto"
+            state["msg"]        = "Ruta guardada ✓" if ok else "Error al guardar"
+            cmd = "stop"
+
+    # ════════════════════════════════════════════════════
+    # MODO PLAY
+    # ════════════════════════════════════════════════════
+    elif state["mode"] == "play":
+
+        if state["play_start"]:
+            state["play_start"] = False
+            seq = Grabador.get_route(state["play_origin"], state["play_dest"])
+            if seq:
+                reproductor.start(seq, state["play_dest"])
+                state["msg"] = ("Reproduciendo: " + state["play_origin"] +
+                                "→" + state["play_dest"])
+            else:
+                state["msg"]  = "Ruta no encontrada"
+                state["mode"] = "auto"
+
+        if reproductor.state == "arrived":
+            state["position"] = reproductor.position
+            state["mode"]     = "auto"
+            state["msg"]      = "Llegó a " + state["position"]
+            cmd = "stop"
+        elif reproductor.state == "running":
+            L, C, R = sensors.read()
+            cmd = reproductor.poll(L, C, R)
+        else:
+            cmd = "stop"
+
+    # ════════════════════════════════════════════════════
+    # EJECUTAR COMANDO
+    # ════════════════════════════════════════════════════
     if cmd != _prev_cmd:
         fn = _dispatch.get(cmd, motors.stop)
         fn()
         _prev_cmd = cmd
-        print("Modo:{} CMD:{} | L:{} C:{} R:{}".format(state["mode"], cmd, int(L), int(C), int(R)))
 
-    # 4. Pace the loop to LOOP_MS
-    elapsed = time.ticks_diff(time.ticks_us(), t0)
+    elapsed  = time.ticks_diff(time.ticks_us(), t0)
     sleep_us = _loop_us - elapsed
     if sleep_us > 0:
         time.sleep_us(sleep_us)
-
-"""
-Sensor State (L, C, R)     →   Action
-──────────────────────────────────────────
-(*, 1, *)  C=True          →   FORWARD       ← center wins, highest priority
-(1, 0, 0)  L only          →   TURN LEFT     ← drifted right, correct
-(0, 0, 1)  R only          →   TURN RIGHT    ← drifted left, correct
-(1, 0, 1)  L+R, no center  →   FORWARD       ← wide line / junction
-(0, 0, 0)  none            →   SEARCH        ← pivot in last known direction
-"""
