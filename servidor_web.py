@@ -31,7 +31,7 @@ def _build_html(state):
         "<button class='ibtn' onclick=\"cmd('rec_forward')\">&#9650; RECTO</button>"
         "<button class='ibtn' onclick=\"cmd('rec_right')\">DER &#9654;</button>"
         "</div></div>"
-    ) if mode == "record" else ""
+    ) if mode == "record" and state.get("rec_waiting", False) else ""
 
     return (
         "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n"
@@ -181,15 +181,20 @@ class WebServer:
         except OSError:
             return
         try:
-            conn.settimeout(1.0)
+            conn.setblocking(False)
             req = b""
             while True:
-                chunk = conn.recv(128)
+                try:
+                    chunk = conn.recv(128)
+                except OSError:
+                    break
                 if not chunk:
                     break
                 req += chunk
                 if b"\r\n\r\n" in req:
                     break
+            if not req:
+                return
             req = req.decode("utf-8", "ignore")
             if "GET /cmd?" in req:
                 reply = self._handle(req)
@@ -237,16 +242,24 @@ class WebServer:
         if action == "mode_record":
             s["mode"]       = "record"
             s["rec_origin"] = params.get("origin", "pos0")
+            s["rec_restart"] = True
+            s["rec_action"] = None
+            s["rec_save"] = False
+            s["rec_finish"] = False
+            s["rec_waiting"] = False
             s["command"]    = "stop"
             return "Grabando desde " + s["rec_origin"]
 
         if action == "rec_forward":
+            if not s.get("rec_waiting", False): return "Todavia no hay interseccion"
             s["rec_action"] = "forward"; return "Intersección: RECTO"
 
         if action == "rec_left":
+            if not s.get("rec_waiting", False): return "Todavia no hay interseccion"
             s["rec_action"] = "left";    return "Intersección: IZQ"
 
         if action == "rec_right":
+            if not s.get("rec_waiting", False): return "Todavia no hay interseccion"
             s["rec_action"] = "right";   return "Intersección: DER"
 
         if action == "rec_save":

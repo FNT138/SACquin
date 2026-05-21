@@ -21,6 +21,7 @@ class Reproductor:
         self._t_turn       = 0
         self._t_intersect  = 0
         self._t_last_int   = 0
+        self._last_turn    = "left"
 
     @property
     def state(self):
@@ -40,6 +41,7 @@ class Reproductor:
         self._is_turning  = False
         self._t_intersect = 0
         self._t_last_int  = 0
+        self._last_turn    = "left"
         print("PLAY:", destination, "| pasos:", self._sequence)
         return True
 
@@ -115,12 +117,15 @@ class Reproductor:
 
         return "stop"
 
-    @staticmethod
-    def _line_follow(L, C, R):
+    def _line_follow(self, L, C, R):
         if C:
             return "forward"
         if L and not R:
-            return "right"
-        if R and not L:
+            self._last_turn = "left"
             return "left"
-        return "forward"
+        if R and not L:
+            self._last_turn = "right"
+            return "right"
+        if L and R:
+            return "forward"
+        return "search_right" if self._last_turn == "right" else "search_left"

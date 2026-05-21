@@ -17,6 +17,8 @@ state = {
     "rec_action":   None,
     "rec_save":     False,
     "rec_finish":   False,
+    "rec_restart":  False,
+    "rec_waiting":  False,
     "play_origin":  "pos0",
     "play_dest":    "",
     "play_start":   False,
@@ -42,15 +44,27 @@ _dispatch = {
     "right":    motors.turn_right,
     "stop":     motors.stop,
     "search":   motors.search,
+    "search_left":  motors.search_left,
+    "search_right": motors.search_right,
 }
 
 _prev_cmd = None
+_prev_mode = state["mode"]
 _loop_us  = config.LOOP_MS * 1000
 
 while True:
     t0 = time.ticks_us()
 
     server.poll()
+
+    current_mode = state["mode"]
+    if current_mode != _prev_mode:
+        if _prev_mode == "record" and current_mode != "record":
+            grabador.stop()
+        if (_prev_mode == "play" and current_mode != "play" and
+                reproductor.state == "running"):
+            reproductor.cancel()
+        _prev_mode = current_mode
 
     L, C, R = False, False, False
     cmd = "stop"
@@ -73,22 +87,26 @@ while True:
     # ════════════════════════════════════════════════════
     elif state["mode"] == "record":
 
-        if not grabador.recording:
+        if state["rec_restart"] or not grabador.recording:
+            state["rec_restart"] = False
             grabador.start(state["rec_origin"])
             state["msg"] = "Grabando desde " + state["rec_origin"]
+
+        state["rec_waiting"] = grabador.waiting
 
         if grabador.waiting:
             cmd = "stop"
             if state["rec_action"] is not None:
                 cmd = grabador.resolve_intersection(state["rec_action"])
                 state["rec_action"] = None
+                state["rec_waiting"] = False
                 state["msg"] = "Ejecutando: " + cmd
         else:
             L, C, R = sensors.read()
             cmd = decide((L, C, R))
-            grabador.record_cmd(cmd)
             if grabador.poll_intersection(L, C, R):
                 cmd = "stop"
+                state["rec_waiting"] = True
                 state["msg"] = "Intersección — elige dirección"
 
         if state["rec_save"] and state["rec_dest"]:

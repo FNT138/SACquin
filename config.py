@@ -1,6 +1,8 @@
 # ── WiFi ────────────────────────────────────────────────
-WIFI_SSID     = ""
-WIFI_PASSWORD = ""
+WIFI_SSID     = "Invitados - Guests"
+WIFI_PASSWORD = "tecnologiaparaelmundo"
+
+DEBUG = False
 
 # ── Sensor pins (input-only safe GPIOs) ─────────────────
 LEFT_SENSOR   = 12
@@ -22,9 +24,9 @@ PWM_RIGHT = 5
 PWM_FREQ  = 1000        # Hz
 
 # ── Speed constants (0–1023) ─────────────────────────────
-SPEED_FULL  = 1023
-SPEED_TURN  = 800
-SPEED_SEARCH= 800
+SPEED_FULL  = 700
+SPEED_TURN  = 600
+SPEED_SEARCH= 500
 
 # ── Loop timing ──────────────────────────────────────────
 LOOP_MS = 10            # target loop period in ms

@@ -1,42 +1,48 @@
-"""
-Deterministic line-follow state machine.
-Input : (L, C, R) sensor booleans
-Output: motor command string consumed by main loop
-"""
+import config
 
-# Internal state for lost-line search direction memory
 _last_turn = "left"
+
 
 def decide(sensors):
     """
-    Returns one of: 'forward' | 'left' | 'right' | 'search'
-    Priority: center > left > right > none
+    Convert (left, center, right) sensor booleans into a motor command.
+
+    Returns one of:
+    forward | left | right | search_left | search_right | stop
     """
     global _last_turn
 
     try:
-        L, C, R = sensors
+        left, center, right = sensors
     except (TypeError, ValueError):
         return "stop"
-    
-    print("Sensors L:{} C:{} R:{}".format(int(L), int(C), int(R)))
 
+    if config.DEBUG:
+        print("Sensors L:{} C:{} R:{}".format(
+            int(left), int(center), int(right)))
 
-    if C:                       # on line → go straight
-        _last_turn = "center"
-        print("-> adelante")
+    if center:
+        if config.DEBUG:
+            print("-> forward")
         return "forward"
-    if L and not R:             # drifted right → correct left
+
+    if left and not right:
         _last_turn = "left"
-        print("-> izquierda")
+        if config.DEBUG:
+            print("-> left")
         return "left"
-    if R and not L:             # drifted left → correct right
+
+    if right and not left:
         _last_turn = "right"
-        print("-> derecha")
+        if config.DEBUG:
+            print("-> right")
         return "right"
-    if L and R:                 # wide line or junction → go straight
-        print("-> delante")
+
+    if left and right:
+        if config.DEBUG:
+            print("-> forward")
         return "forward"
-    # No sensor detects line → search in last known direction
-    print("-> buscando (last:{})".format(_last_turn))
-    return "search"
+
+    if config.DEBUG:
+        print("-> search ({})".format(_last_turn))
+    return "search_right" if _last_turn == "right" else "search_left"

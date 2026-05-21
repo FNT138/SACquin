@@ -44,7 +44,7 @@ class Grabador:
     def record_cmd(self, cmd):
         if not self._recording or self._waiting:
             return
-        if cmd in ("stop", "search"):
+        if cmd == "stop" or cmd.startswith("search"):
             return
         if cmd != self._last_cmd:
             self._sequence.append(cmd)
